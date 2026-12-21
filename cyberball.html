@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYBER GLOBE // 隔空手勢互動地球儀</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Orbitron & Share Tech Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- MediaPipe Hands & Camera Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #030712;
+            color: #00f3ff;
+            font-family: 'Share Tech Mono', monospace;
+            user-select: none;
+        }
+        .font-cyber {
+            font-family: 'Orbitron', sans-serif;
+        }
+        /* CRT 掃描線效果 */
+        .scanlines {
+            background: linear-gradient(
+                to bottom,
+                rgba(255,255,255,0),
+                rgba(255,255,255,0) 50%,
+                rgba(0, 243, 255, 0.03) 50%,
+                rgba(0, 243, 255, 0.03)
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+        }
+        /* 霓虹發光效果 */
+        .neon-border {
+            border: 1px solid rgba(0, 243, 255, 0.4);
+            box-shadow: 0 0 10px rgba(0, 243, 255, 0.15), inset 0 0 10px rgba(0, 243, 255, 0.05);
+        }
+        .neon-text {
+            text-shadow: 0 0 8px rgba(0, 243, 255, 0.8);
+        }
+        /* 鏡頭預覽鏡像翻轉 */
+        #webcam-preview {
+            transform: scaleX(-1);
+        }
+        #hand-canvas {
+            transform: scaleX(-1);
+        }
+        /* 角落裝飾 */
+        .corner-accent {
+            position: relative;
+        }
+        .corner-accent::before, .corner-accent::after {
+            content: '';
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            border-color: #00f3ff;
+            border-style: solid;
+            pointer-events: none;
+        }
+        .corner-accent::before {
+            top: -1px; left: -1px; border-width: 2px 0 0 2px;
+        }
+        .corner-accent::after {
+            bottom: -1px; right: -1px; border-width: 0 2px 2px 0;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen bg-[#02050c] overflow-hidden">
+
+    <!-- 3D 畫布容器 -->
+    <div id="canvas-container" class="absolute inset-0 w-full h-full z-0"></div>
+
+    <!-- 掃描線覆蓋層 -->
+    <div class="scanlines absolute inset-0 z-10 pointer-events-none"></div>
+
+    <!-- 頂部 HUD 標題列 -->
+    <header class="absolute top-0 left-0 w-full p-4 md:p-6 flex justify-between items-start z-20 pointer-events-none">
+        <div class="corner-accent neon-border bg-black/40 backdrop-blur-md px-4 py-2 rounded-sm pointer-events-auto">
+            <h1 class="font-cyber text-lg md:text-2xl font-bold tracking-widest neon-text text-cyan-300">
+                CYBER GLOBE <span class="text-pink-500 text-sm align-top">v3.0</span>
+            </h1>
+            <p class="text-xs text-cyan-500/90 mt-1">
+                SYS.STATUS: <span id="sys-status" class="text-emerald-400">ONLINE // MOUSE_MODE</span>
+            </p>
+        </div>
+
+        <!-- 啟動鏡頭按鈕與模式切換 -->
+        <div class="flex flex-col items-end gap-2 pointer-events-auto">
+            <button id="toggle-cam-btn" class="corner-accent neon-border bg-cyan-950/60 hover:bg-cyan-800/70 text-cyan-200 px-4 py-2 text-xs md:text-sm font-cyber tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer">
+                <span id="cam-dot" class="w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>
+                <span id="cam-btn-text">啟動隔空手勢</span>
+            </button>
+            <div class="text-[11px] text-cyan-400/70 bg-black/40 px-2 py-1 rounded border border-cyan-900/50">
+                ZOOM: <span id="zoom-readout">1.00x</span> | ROT: <span id="rot-readout">0.0, 0.0</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 左下角操作說明面板 -->
+    <div class="absolute bottom-4 left-4 md:bottom-6 md:left-6 z-20 pointer-events-none hidden sm:block">
+        <div class="corner-accent neon-border bg-black/50 backdrop-blur-md p-3 md:p-4 text-xs space-y-1.5 text-cyan-300/90 max-w-xs">
+            <div class="font-cyber text-pink-400 tracking-wider border-b border-cyan-800/60 pb-1 mb-2">
+                // 控制協議 (CONTROLS)
+            </div>
+            <p><span class="text-cyan-400 font-bold">[手勢-旋轉]</span> 單手移動控制地球儀旋轉方向</p>
+            <p><span class="text-cyan-400 font-bold">[手勢-縮放]</span> 拇指與食指捏合/張開距離縮放</p>
+            <p><span class="text-cyan-400 font-bold">[滑鼠-備用]</span> 按住左鍵拖曳旋轉、滾輪縮放</p>
+        </div>
+    </div>
+
+    <!-- 右下角鏡頭預覽與骨架追蹤視窗 -->
+    <div id="cam-widget" class="absolute bottom-4 right-4 md:bottom-6 md:right-6 z-20 w-40 h-30 sm:w-56 sm:h-42 neon-border corner-accent bg-black/70 overflow-hidden hidden transition-all duration-300">
+        <div class="absolute top-1 left-2 z-30 text-[10px] font-cyber text-cyan-300/80 flex items-center gap-1">
+            <span class="inline-block w-1.5 h-1.5 bg-cyan-400 animate-pulse rounded-full"></span>
+            HAND_TRACK_FEED
+        </div>
+        <video id="webcam-preview" class="w-full h-full object-cover opacity-50" playsinline></video>
+        <canvas id="hand-canvas" class="absolute inset-0 w-full h-full z-20"></canvas>
+        <div id="gesture-indicator" class="absolute bottom-1 left-0 w-full text-center text-[10px] text-pink-400 font-cyber bg-black/60 py-0.5 z-30">
+            等待偵測手部...
+        </div>
+    </div>
+
+    <!-- 訊息提示框 (取代 alert) -->
+    <div id="toast-msg" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-black/80 neon-border text-cyan-200 px-5 py-2.5 text-xs md:text-sm rounded-sm opacity-0 pointer-events-none transition-opacity duration-300">
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 系統狀態與 DOM 元素
+        // ==========================================
+        const state = {
+            camActive: false,
+            targetRotX: 0.2,
+            targetRotY: 0,
+            currentRotX: 0.2,
+            currentRotY: 0,
+            targetZoom: 3.2,
+            currentZoom: 3.2,
+            minZoom: 1.7,
+            maxZoom: 6.0,
+            autoRotate: true,
+            isDragging: false,
+            lastMouseX: 0,
+            lastMouseY: 0,
+            handDetected: false,
+            lastHandX: null,
+            lastHandY: null,
+            lastPinchDist: null
+        };
+
+        const sysStatusEl = document.getElementById('sys-status');
+        const toggleCamBtn = document.getElementById('toggle-cam-btn');
+        const camDot = document.getElementById('cam-dot');
+        const camBtnText = document.getElementById('cam-btn-text');
+        const camWidget = document.getElementById('cam-widget');
+        const webcamVideo = document.getElementById('webcam-preview');
+        const handCanvas = document.getElementById('hand-canvas');
+        const handCtx = handCanvas.getContext('2d');
+        const gestureIndicator = document.getElementById('gesture-indicator');
+        const zoomReadout = document.getElementById('zoom-readout');
+        const rotReadout = document.getElementById('rot-readout');
+        const toastMsg = document.getElementById('toast-msg');
+
+        function showToast(msg, duration = 3000) {
+            toastMsg.textContent = msg;
+            toastMsg.classList.remove('opacity-0');
+            setTimeout(() => toastMsg.classList.add('opacity-0'), duration);
+        }
+
+        // ==========================================
+        // 2. Three.js 賽博龐克地球儀場景建置
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x02050c, 0.12);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.z = state.currentZoom;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        // 地球儀群組
+        const globeGroup = new THREE.Group();
+        scene.add(globeGroup);
+
+        // 2.1 內部暗黑核心球體
+        const coreGeo = new THREE.SphereGeometry(0.98, 48, 48);
+        const coreMat = new THREE.MeshBasicMaterial({
+            color: 0x030b1c,
+            transparent: true,
+            opacity: 0.92
+        });
+        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+        globeGroup.add(coreMesh);
+
+        // 2.2 外層經緯線網格球體 (Wireframe)
+        const wireGeo = new THREE.SphereGeometry(1.0, 28, 18);
+        const wireMat = new THREE.MeshBasicMaterial({
+            color: 0x00f3ff,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.22
+        });
+        const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+        globeGroup.add(wireMesh);
+
+        // 2.3 程序化點陣大陸 / 數據節點粒子
+        const particleCount = 2600;
+        const pGeo = new THREE.BufferGeometry();
+        const pPositions = new Float32Array(particleCount * 3);
+        const pColors = new Float32Array(particleCount * 3);
+        const colorCyan = new THREE.Color(0x00f3ff);
+        const colorPink = new THREE.Color(0xff007f);
+
+        for (let i = 0; i < particleCount; i++) {
+            // 均勻分佈在球面上 (Fibonacci sphere 近似)
+            const phi = Math.acos(1 - 2 * (i + 0.5) / particleCount);
+            const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+
+            // 使用三角函數雜訊模擬大陸板塊分佈
+            const noise = Math.sin(phi * 3.5) * Math.cos(theta * 3.0) +
+                          Math.sin(phi * 7.0 + theta * 2.0) * 0.4;
+            const r = noise > 0.15 ? 1.015 : 1.005;
+
+            pPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+            pPositions[i * 3 + 1] = r * Math.cos(phi);
+            pPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+            // 大陸高點顯示高亮青色或少數粉紅節點
+            if (noise > 0.15) {
+                const mixColor = Math.random() > 0.92 ? colorPink : colorCyan;
+                pColors[i * 3] = mixColor.r;
+                pColors[i * 3 + 1] = mixColor.g;
+                pColors[i * 3 + 2] = mixColor.b;
+            } else {
+                pColors[i * 3] = 0.0;
+                pColors[i * 3 + 1] = 0.25;
+                pColors[i * 3 + 2] = 0.35;
+            }
+        }
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+        pGeo.setAttribute('color', new THREE.BufferAttribute(pColors, 3));
+
+        const pMat = new THREE.PointsMaterial({
+            size: 0.018,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending
+        });
+        const pointsMesh = new THREE.Points(pGeo, pMat);
+        globeGroup.add(pointsMesh);
+
+        // 2.4 賽博全息軌道環
+        const ringGroup = new THREE.Group();
+        const ring1Geo = new THREE.RingGeometry(1.22, 1.235, 96);
+        const ring1Mat = new THREE.MeshBasicMaterial({
+            color: 0x00f3ff, side: THREE.DoubleSide, transparent: true, opacity: 0.45
+        });
+        const ring1 = new THREE.Mesh(ring1Geo, ring1Mat);
+        ring1.rotation.x = Math.PI / 2.2;
+        ringGroup.add(ring1);
+
+        const ring2Geo = new THREE.RingGeometry(1.38, 1.39, 96);
+        const ring2Mat = new THREE.MeshBasicMaterial({
+            color: 0xff007f, side: THREE.DoubleSide, transparent: true, opacity: 0.3
+        });
+        const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
+        ring2.rotation.x = -Math.PI / 3;
+        ring2.rotation.y = Math.PI / 6;
+        ringGroup.add(ring2);
+        globeGroup.add(ringGroup);
+
+        // 2.5 背景星空 / 數據塵埃
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 800;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount * 3; i++) {
+            starPos[i] = (Math.random() - 0.5) * 20;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starMat = new THREE.PointsMaterial({
+            color: 0x0088aa, size: 0.025, transparent: true, opacity: 0.5
+        });
+        const stars = new THREE.Points(starGeo, starMat);
+        scene.add(stars);
+
+        // ==========================================
+        // 3. 滑鼠與觸控備用控制
+        // ==========================================
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            state.isDragging = true;
+            state.autoRotate = false;
+            state.lastMouseX = e.clientX;
+            state.lastMouseY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!state.isDragging) return;
+            const dx = e.clientX - state.lastMouseX;
+            const dy = e.clientY - state.lastMouseY;
+            state.targetRotY += dx * 0.008;
+            state.targetRotX += dy * 0.008;
+            state.targetRotX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, state.targetRotX));
+            state.lastMouseX = e.clientX;
+            state.lastMouseY = e.clientY;
+        });
+
+        window.addEventListener('mouseup', () => {
+            state.isDragging = false;
+        });
+
+        window.addEventListener('wheel', (e) => {
+            state.targetZoom += e.deltaY * 0.002;
+            state.targetZoom = Math.max(state.minZoom, Math.min(state.maxZoom, state.targetZoom));
+        }, { passive: true });
+
+        // 響應式視窗調整
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ==========================================
+        // 4. MediaPipe Hands 隔空手勢追蹤
+        // ==========================================
+        let mpCamera = null;
+        let hands = null;
+
+        function onHandResults(results) {
+            // 清空並調整預覽畫布尺寸
+            if (handCanvas.width !== webcamVideo.videoWidth && webcamVideo.videoWidth > 0) {
+                handCanvas.width = webcamVideo.videoWidth;
+                handCanvas.height = webcamVideo.videoHeight;
+            }
+            handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                state.handDetected = true;
+                state.autoRotate = false;
+                const landmarks = results.multiHandLandmarks[0];
+
+                // 繪製賽博風格骨架連線與關鍵點
+                drawCyberHand(handCtx, landmarks, handCanvas.width, handCanvas.height);
+
+                // 使用食指根部 / 手掌中心 (index 9) 控制旋轉
+                const palm = landmarks[9];
+                if (state.lastHandX !== null && state.lastHandY !== null) {
+                    const dx = (palm.x - state.lastHandX);
+                    const dy = (palm.y - state.lastHandY);
+                    // 因為影像已鏡像，水平旋轉方向乘上負號符合直覺
+                    state.targetRotY -= dx * 5.5;
+                    state.targetRotX += dy * 4.5;
+                    state.targetRotX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, state.targetRotX));
+                }
+                state.lastHandX = palm.x;
+                state.lastHandY = palm.y;
+
+                // 計算大拇指尖 (4) 與食指尖 (8) 的距離控制縮放
+                const thumbTip = landmarks[4];
+                const indexTip = landmarks[8];
+                const dist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+
+                if (state.lastPinchDist !== null) {
+                    const deltaDist = dist - state.lastPinchDist;
+                    // 兩指張開 -> 放大 (camera z 變小); 捏合 -> 縮小
+                    if (Math.abs(deltaDist) > 0.004) {
+                        state.targetZoom -= deltaDist * 9.0;
+                        state.targetZoom = Math.max(state.minZoom, Math.min(state.maxZoom, state.targetZoom));
+                    }
+                }
+                state.lastPinchDist = dist;
+
+                gestureIndicator.textContent = dist < 0.06 ? "手勢：捏合鎖定 / 縮放中" : "手勢：追蹤旋轉中";
+                gestureIndicator.className = "absolute bottom-1 left-0 w-full text-center text-[10px] text-emerald-400 font-cyber bg-black/60 py-0.5 z-30";
+            } else {
+                state.handDetected = false;
+                state.lastHandX = null;
+                state.lastHandY = null;
+                state.lastPinchDist = null;
+                gestureIndicator.textContent = "未偵測到手部...";
+                gestureIndicator.className = "absolute bottom-1 left-0 w-full text-center text-[10px] text-pink-400 font-cyber bg-black/60 py-0.5 z-30";
+            }
+        }
+
+        function drawCyberHand(ctx, landmarks, w, h) {
+            const connections = [
+                [0,1],[1,2],[2,3],[3,4],
+                [0,5],[5,6],[6,7],[7,8],
+                [5,9],[9,10],[10,11],[11,12],
+                [9,13],[13,14],[14,15],[15,16],
+                [13,17],[17,18],[18,19],[19,20],[0,17]
+            ];
+            ctx.strokeStyle = 'rgba(0, 243, 255, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            connections.forEach(([i, j]) => {
+                ctx.moveTo(landmarks[i].x * w, landmarks[i].y * h);
+                ctx.lineTo(landmarks[j].x * w, landmarks[j].y * h);
+            });
+            ctx.stroke();
+
+            // 繪製拇指與食指間的縮放參考線
+            ctx.strokeStyle = '#ff007f';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(landmarks[4].x * w, landmarks[4].y * h);
+            ctx.lineTo(landmarks[8].x * w, landmarks[8].y * h);
+            ctx.stroke();
+
+            // 繪製關節節點
+            landmarks.forEach((pt, idx) => {
+                ctx.fillStyle = (idx === 4 || idx === 8) ? '#ff007f' : '#00f3ff';
+                ctx.beginPath();
+                ctx.arc(pt.x * w, pt.y * h, (idx === 4 || idx === 8) ? 5 : 2.5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        async function initCamera() {
+            try {
+                camBtnText.textContent = "載入追蹤模型...";
+                if (!hands) {
+                    hands = new Hands({
+                        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                    });
+                    hands.setOptions({
+                        maxNumHands: 1,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.6,
+                        minTrackingConfidence: 0.6
+                    });
+                    hands.onResults(onHandResults);
+                }
+
+                mpCamera = new Camera(webcamVideo, {
+                    onFrame: async () => {
+                        if (state.camActive) {
+                            await hands.send({ image: webcamVideo });
+                        }
+                    },
+                    width: 320,
+                    height: 240
+                });
+
+                await mpCamera.start();
+                state.camActive = true;
+                camWidget.classList.remove('hidden');
+                camDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]";
+                camBtnText.textContent = "關閉隔空手勢";
+                sysStatusEl.textContent = "ONLINE // HAND_TRACK_ACTIVE";
+                showToast("隔空手勢追蹤已啟動！請將手掌置於鏡頭前。");
+            } catch (err) {
+                console.error(err);
+                showToast("無法啟動鏡頭，請確認瀏覽器權限或使用滑鼠操作。");
+                camBtnText.textContent = "啟動隔空手勢";
+            }
+        }
+
+        function stopCamera() {
+            state.camActive = false;
+            if (webcamVideo.srcObject) {
+                webcamVideo.srcObject.getTracks().forEach(track => track.stop());
+                webcamVideo.srcObject = null;
+            }
+            camWidget.classList.add('hidden');
+            camDot.className = "w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]";
+            camBtnText.textContent = "啟動隔空手勢";
+            sysStatusEl.textContent = "ONLINE // MOUSE_MODE";
+            state.autoRotate = true;
+        }
+
+        toggleCamBtn.addEventListener('click', () => {
+            if (!state.camActive) {
+                initCamera();
+            } else {
+                stopCamera();
+            }
+        });
+
+        // ==========================================
+        // 5. 動畫渲染迴圈
+        // ==========================================
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 自動緩慢自轉
+            if (state.autoRotate && !state.isDragging && !state.handDetected) {
+                state.targetRotY += 0.0025;
+            }
+
+            // 平滑插值 (Lerp)
+            state.currentRotX += (state.targetRotX - state.currentRotX) * 0.1;
+            state.currentRotY += (state.targetRotY - state.currentRotY) * 0.1;
+            state.currentZoom += (state.targetZoom - state.currentZoom) * 0.1;
+
+            globeGroup.rotation.x = state.currentRotX;
+            globeGroup.rotation.y = state.currentRotY;
+            camera.position.z = state.currentZoom;
+
+            // 外環獨立反向旋轉增加科技感
+            ring1.rotation.z += 0.004;
+            ring2.rotation.z -= 0.003;
+            stars.rotation.y += 0.0003;
+
+            // 更新 HUD 讀數
+            const zoomFactor = (3.2 / state.currentZoom).toFixed(2);
+            zoomReadout.textContent = `${zoomFactor}x`;
+            rotReadout.textContent = `${(state.currentRotX * 57.3).toFixed(1)}, ${(state.currentRotY * 57.3 % 360).toFixed(1)}`;
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
