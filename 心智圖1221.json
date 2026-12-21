@@ -1,0 +1,58 @@
+{
+ "app": "mindmap",
+ "version": 1,
+ "title": "",
+ "layout": "right",
+ "line": "arc",
+ "look": "dopamine",
+ "bg": 0,
+ "pattern": "dots",
+ "palette": "pastel",
+ "font": "sans",
+ "roots": [
+  {
+   "id": "n2",
+   "text": "中心概念",
+   "children": [
+    {
+     "id": "n3",
+     "text": "新主題",
+     "children": [],
+     "color": 0,
+     "side": 1,
+     "dy": -111.20000000000002,
+     "dx": -476.80000000000007
+    },
+    {
+     "id": "n4",
+     "text": "新主題",
+     "children": [
+      {
+       "id": "n5",
+       "text": "新主題",
+       "children": [
+        {
+         "id": "n6",
+         "text": "新主題",
+         "children": []
+        }
+       ]
+      }
+     ],
+     "color": 6,
+     "side": -1
+    },
+    {
+     "id": "n7",
+     "text": "新主題",
+     "children": [],
+     "color": 3,
+     "side": 1
+    }
+   ],
+   "x": -519.2,
+   "y": -57.6,
+   "color": 11
+  }
+ ]
+}

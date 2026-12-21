@@ -1,0 +1,55 @@
+{
+ "app": "mindmap",
+ "version": 1,
+ "title": "",
+ "layout": "right",
+ "line": "arc",
+ "look": "dopamine",
+ "bg": 0,
+ "pattern": "dots",
+ "palette": "pastel",
+ "font": "sans",
+ "roots": [
+  {
+   "id": "n2",
+   "text": "VibeCoding",
+   "children": [
+    {
+     "id": "n3",
+     "text": "有想法",
+     "children": [
+      {
+       "id": "n4",
+       "text": "(請AI)建立完整開發規格書",
+       "children": []
+      }
+     ],
+     "color": 0,
+     "side": 1
+    },
+    {
+     "id": "n5",
+     "text": "沒想法",
+     "children": [
+      {
+       "id": "n6",
+       "text": "先給大方向",
+       "children": [
+        {
+         "id": "n8",
+         "text": "邊看結果邊討論",
+         "children": []
+        }
+       ]
+      }
+     ],
+     "color": 6,
+     "side": -1
+    }
+   ],
+   "x": -251.2,
+   "y": -12.800000000000004,
+   "color": 11
+  }
+ ]
+}
